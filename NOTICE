@@ -1,0 +1,9 @@
+PAM Telegram Web
+Copyright 2026 Push-in
+
+This library automates Telegram Web K (https://web.telegram.org/k/), which is
+loaded from Telegram's servers at run time. No Telegram Web source code is
+included or redistributed.
+
+PAM Telegram Web is not affiliated with, authorized by, maintained by,
+sponsored by, or endorsed by Telegram FZ-LLC or Telegram Messenger Inc.

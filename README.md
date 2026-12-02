@@ -1,0 +1,236 @@
+<div align="center">
+
+# PAM Telegram Web
+
+### Your Telegram account, in persistent PHP.
+
+[![PHP 8.5+](https://img.shields.io/badge/PHP-8.5%2B-777BB4?logo=php&logoColor=white)](https://github.com/push-in/pam)
+[![PAM Runtime](https://img.shields.io/badge/runtime-PAM-20C997)](https://github.com/push-in/pam)
+[![Packagist](https://img.shields.io/packagist/v/pushinbr/pam-telegram-web?color=25c2a0)](https://packagist.org/packages/pushinbr/pam-telegram-web)
+[![CI](https://img.shields.io/github/actions/workflow/status/push-in/pam-telegram-web/ci.yml?branch=main&label=CI)](https://github.com/push-in/pam-telegram-web/actions)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
+**Terminal QR · two-step password · persistent session · chats · history · send · live messages · full MTProto API**
+
+[Start here](#start-here) · [Features](#whats-included) · [Architecture](#architecture) · [Safety](#responsible-use)
+
+</div>
+
+A PHP client for a real Telegram **user account** (not a bot). PAM keeps the
+process alive, `pam-browser` drives Chrome/Chromium through the DevTools
+Protocol, and this library logs into [Telegram Web](https://web.telegram.org/k/)
+and gives you typed chats, messages and events, plus every method of the
+Telegram API through the web client's own connection. No Node.js, no
+Puppeteer and no `api_id` needed.
+
+Building a bot instead? Use [`pushinbr/pam-telegram`](https://github.com/push-in/pam-telegram).
+
+## Start here
+
+### 1. Install PAM
+
+```bash
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
+    --connect-timeout 15 --max-time 60 --max-filesize 1048576 -fsSL \
+    https://github.com/push-in/pam/releases/latest/download/install.sh | sh
+
+pam doctor
+```
+
+### 2. Create your project and install the library
+
+```bash
+mkdir my-telegram && cd my-telegram
+pam composer init --no-interaction
+pam composer require pushinbr/pam-telegram-web:^0.1
+```
+
+Chrome or Chromium must be installed on the host.
+
+### 3. Create `listen.php`
+
+```php
+<?php
+
+declare(strict_types=1);
+
+require __DIR__.'/vendor/autoload.php';
+
+use Pam\TelegramWeb\Client;
+use Pam\TelegramWeb\Event\MessageReceived;
+use Pam\TelegramWeb\Event\QrCodeReceived;
+use Pam\TelegramWeb\Event\Ready;
+
+$client = new Client();
+
+$client->onQrCode(static function (QrCodeReceived $event): void {
+    echo "\033[2J\033[H"; // a new QR replaces the old one every ~30 s
+    echo "Open Telegram on your phone > Settings > Devices > Link Desktop Device\n\n";
+    echo $event->terminal(), "\n";
+});
+
+$client->onPasswordRequired(static function () use ($client): void {
+    echo "\nTwo-step verification password: ";
+    system('stty -echo');
+    $password = fgets(STDIN);
+    system('stty echo');
+    echo "\n";
+    if ($password !== false) {
+        $client->submitPassword(rtrim($password, "\r\n"));
+    }
+});
+
+$client->onReady(static function (Ready $event) use ($client): void {
+    echo "✓ Telegram connected as {$event->me?->name()}\n\nRecent chats:\n";
+    foreach ($client->getChats(10) as $chat) {
+        printf("  %-8s %3d unread  %s\n", $chat->type->value, $chat->unreadCount, $chat->title);
+    }
+    echo "\nWaiting for messages… (Ctrl+C to stop)\n";
+});
+
+$client->onMessage(static function (MessageReceived $event): void {
+    $message = $event->message;
+    echo "[{$message->chatTitle}] {$message->fromName}: {$message->text}\n";
+
+    if (!$message->outgoing && strtolower($message->text) === 'ping') {
+        $message->reply('pong');
+    }
+});
+
+$client->onLoggedOut(static function () use ($client): void {
+    echo "Telegram ended this session. Run again to log in.\n";
+    $client->stop();
+});
+
+try {
+    $client->run();
+} finally {
+    $client->close();
+}
+```
+
+### 4. Run it
+
+```bash
+pam listen.php
+```
+
+Scan the QR with your phone and type your two-step password if you have one.
+The login is saved in `.pam-telegram-web/`, so the next run connects
+directly. `Ctrl+C` stops the client and closes the browser.
+
+## What's included
+
+### Chats and history
+
+```php
+foreach ($client->getChats(50) as $chat) {          // most recent first
+    $chat->id;          // users > 0, groups and channels < 0
+    $chat->type;        // ChatType::Private, Bot, Group, Channel
+    $chat->title; $chat->username; $chat->unreadCount; $chat->pinned;
+    $chat->lastMessage?->text;
+}
+
+$messages = $client->getMessages($chatId, 20);      // newest first
+$messages[0]->text; $messages[0]->fromName; $messages[0]->outgoing; $messages[0]->hasMedia;
+```
+
+### Send
+
+```php
+$client->sendMessage($chatId, 'Hello!');
+$chat->sendMessage('Hello!');
+$message->reply('Got it');
+```
+
+Messages are sent by Telegram Web itself, so they appear on all your devices.
+
+### Events
+
+| Listener | Fires when |
+| --- | --- |
+| `onQrCode(fn (QrCodeReceived $e))` | a new login QR is shown (`$e->link`, `$e->terminal()`) |
+| `onPasswordRequired(fn (PasswordRequired $e))` | the account has two-step verification; call `submitPassword()` |
+| `onReady(fn (Ready $e))` | the account is logged in (`$e->me`) |
+| `onMessage(fn (MessageReceived $e))` | a new message arrives in any chat, or you send one elsewhere |
+| `onLoggedOut(fn (LoggedOut $e))` | the session was ended (by you, another device or Telegram) |
+
+Drive the loop with `run()`, or with `initialize()` + `pump($seconds)` inside
+your own loop. `waitUntilReady()` blocks until the login is done.
+
+### The whole Telegram API
+
+`invoke()` calls any [Telegram API method](https://core.telegram.org/methods)
+with your account, through the web client's connection:
+
+```php
+$client->invoke('contacts.getContacts', ['hash' => 0]);
+$client->invoke('messages.search', [
+    'peer' => $client->inputPeer($chatId),
+    'q' => 'invoice',
+    'filter' => ['_' => 'inputMessagesFilterEmpty'],
+    'min_date' => 0, 'max_date' => 0, 'offset_id' => 0, 'add_offset' => 0,
+    'limit' => 20, 'max_id' => 0, 'min_id' => 0, 'hash' => 0,
+]);
+```
+
+Results are Telegram's own objects as arrays. Pass bytes as `['$bytes' => base64]`
+and 64-bit integers as `['$long' => '123']`.
+
+### Options
+
+```php
+new Client(new ClientOptions(
+    sessionDirectory: __DIR__.'/.sessions/main', // one directory per account
+    headless: true,
+    browserExecutable: null,                     // auto-detected
+    requestTimeoutSeconds: 30,
+));
+```
+
+## Testing
+
+Unit tests replace the browser with a fake `Session`
+([`tests/Support/FakeSession.php`](tests/Support/FakeSession.php)); do the same
+in your application.
+
+```bash
+pam composer verify            # PHPStan level 9 + PHPUnit
+pam tests/integration/qr.php   # opens Telegram Web and decodes a login QR
+pam tests/integration/enroll.php  # interactive login, then lists chats
+```
+
+## Architecture
+
+```text
+your PHP code
+      │
+      ▼
+PAM Telegram Web ── typed chats, messages and events
+      │
+      ▼
+PAM Browser ─────── Chrome DevTools Protocol
+      │
+      ▼
+Chrome / Chromium ─ Telegram Web (web.telegram.org/k) ── MTProto ── Telegram
+```
+
+The bridge reads the login QR from the page and decodes it in PHP, follows the
+web client's events, and calls its API layer. Telegram Web does the protocol,
+encryption and storage.
+
+## Responsible use
+
+- **The session directory is your account.** Anyone who copies it can read and
+  send your messages. It is created with `0700` permissions; keep it out of Git
+  and backups you do not control, and log out (`$client->logout()`) when done.
+- This is an unofficial library and is not affiliated with Telegram. Telegram
+  may change Telegram Web at any time, and limits or bans accounts that send
+  spam or bulk messages. Only message people who expect it.
+- For bots and official automation, use the Bot API
+  ([`pushinbr/pam-telegram`](https://github.com/push-in/pam-telegram)).
+
+## License
+
+Open source under the [Apache License 2.0](LICENSE). You may use, modify, and
+distribute it, including commercially. See [NOTICE](NOTICE).
