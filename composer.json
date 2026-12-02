@@ -11,8 +11,9 @@
         "mtproto",
         "userbot"
     ],
-    "homepage": "https://github.com/push-in/pam-telegram-web",
+    "homepage": "https://pamphp.com/packages/telegram-web/",
     "support": {
+        "docs": "https://pamphp.com/packages/telegram-web/",
         "issues": "https://github.com/push-in/pam-telegram-web/issues",
         "source": "https://github.com/push-in/pam-telegram-web"
     },

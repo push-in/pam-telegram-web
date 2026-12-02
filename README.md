@@ -12,7 +12,7 @@
 
 **Terminal QR · two-step password · chats · history · text, photos, videos and files · edit, delete, react, forward · groups · live events · full MTProto API**
 
-[Start here](#start-here) · [Features](#whats-included) · [Architecture](#architecture) · [Safety](#responsible-use)
+[Documentation](https://pamphp.com/packages/telegram-web/) · [Start here](#start-here) · [Features](#whats-included) · [Architecture](#architecture) · [Safety](#responsible-use)
 
 </div>
 
@@ -36,7 +36,7 @@ Building a bot instead? Use [`pushinbr/pam-telegram`](https://github.com/push-in
 ```bash
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
     --connect-timeout 15 --max-time 60 --max-filesize 1048576 -fsSL \
-    https://github.com/push-in/pam/releases/latest/download/install.sh | sh
+    https://pamphp.com/install | sh
 
 pam doctor
 ```
