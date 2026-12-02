@@ -10,7 +10,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/push-in/pam-telegram-web/ci.yml?branch=main&label=CI)](https://github.com/push-in/pam-telegram-web/actions)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-**Terminal QR · two-step password · persistent session · chats · history · send · live messages · full MTProto API**
+**Terminal QR · two-step password · chats · history · text, photos, videos and files · edit, delete, react, forward · groups · live events · full MTProto API**
 
 [Start here](#start-here) · [Features](#whats-included) · [Architecture](#architecture) · [Safety](#responsible-use)
 
@@ -46,7 +46,7 @@ pam doctor
 ```bash
 mkdir my-telegram && cd my-telegram
 pam composer init --no-interaction
-pam composer require pushinbr/pam-telegram-web:^0.1
+pam composer require pushinbr/pam-telegram-web:^0.2
 ```
 
 Chrome or Chromium must be installed on the host.
@@ -146,14 +146,56 @@ $messages[0]->text; $messages[0]->fromName; $messages[0]->outgoing; $messages[0]
 ### Send
 
 ```php
-$client->sendMessage($chatId, 'Hello!');
+$sent = $client->sendMessage($chatId, 'Hello!');          // returns the sent Message
+$client->sendMessage($chatId, 'Quiet one', ['silent' => true, 'noWebpage' => true]);
 $chat->sendMessage('Hello!');
 $message->reply('Got it');
 ```
 
 Messages are sent by Telegram Web itself, so they appear on all your devices.
 
-> Screenshots use fictional names and a sample QR code that does not log in.
+### Photos, videos and files
+
+```php
+$client->sendFile($chatId, __DIR__.'/invoice.pdf', 'Your invoice');
+$client->sendFile($chatId, 'photo.jpg', 'Look!');                      // sent as a photo
+$client->sendFile($chatId, 'photo.jpg', '', ['asDocument' => true]);   // sent as a file
+$client->sendFileContents($chatId, $pngBytes, 'chart.png');
+$message->replyWithFile('report.csv');
+
+if ($message->hasMedia) {
+    $message->mediaType;                 // MediaType::Photo, Video, Voice, Document, Sticker…
+    $message->fileName; $message->mimeType; $message->fileSize;
+    $message->download()->saveTo(__DIR__.'/downloads');
+}
+```
+
+JPEG, PNG and WebP go as photos and MP4/WebM as videos. Files cross to the
+browser in 6 MB chunks; `ClientOptions` sets the time limit
+(`fileTimeoutSeconds`, 300 s) and the largest download (`maxDownloadBytes`, 100 MB).
+
+### Manage messages
+
+```php
+$message->edit('Fixed typo');
+$message->react('👍');            // null removes your reaction
+$message->forwardTo($otherChatId);
+$message->delete();               // for everyone, when Telegram allows it
+
+$client->deleteMessages($chatId, [101, 102], forEveryone: false);
+$client->forwardMessages($fromChatId, [101, 102], $toChatId, ['dropAuthor' => true]);
+$client->markAsRead($chatId);
+$client->sendChatAction($chatId, ChatAction::Typing);   // "typing…" for a few seconds
+```
+
+### Groups and channels
+
+```php
+$chatId = $client->join('@pam_news');           // or https://t.me/name or an invite link t.me/+AbC…
+$members = $client->getMembers($chatId, 50);    // list<User>
+$peerId = $client->resolveUsername('@someone');  // users > 0, groups and channels < 0
+$client->leave($chatId);
+```
 
 ### Events
 
@@ -163,7 +205,10 @@ Messages are sent by Telegram Web itself, so they appear on all your devices.
 | `onPasswordRequired(fn (PasswordRequired $e))` | the account has two-step verification; call `submitPassword()` |
 | `onReady(fn (Ready $e))` | the account is logged in (`$e->me`) |
 | `onMessage(fn (MessageReceived $e))` | a new message arrives in any chat, or you send one elsewhere |
+| `onMessageEdited(fn (MessageEdited $e))` | a message is edited (`$e->message`) |
+| `onMessagesDeleted(fn (MessagesDeleted $e))` | messages are deleted (`$e->chatId`, `$e->messageIds`) |
 | `onLoggedOut(fn (LoggedOut $e))` | the session was ended (by you, another device or Telegram) |
+| `onError(fn (ErrorOccurred $e))` | a listener threw; with this registered, `run()` keeps going |
 
 Drive the loop with `run()`, or with `initialize()` + `pump($seconds)` inside
 your own loop. `waitUntilReady()` blocks until the login is done.
@@ -187,6 +232,27 @@ $client->invoke('messages.search', [
 Results are Telegram's own objects as arrays. Pass bytes as `['$bytes' => base64]`
 and 64-bit integers as `['$long' => '123']`.
 
+### Several accounts
+
+Each account is one session directory. Drive them from one loop with `pump()`:
+
+```php
+$accounts = [
+    'sales' => new Client(new ClientOptions(sessionDirectory: __DIR__.'/.sessions/sales')),
+    'support' => new Client(new ClientOptions(sessionDirectory: __DIR__.'/.sessions/support')),
+];
+foreach ($accounts as $name => $client) {
+    $client->onMessage(fn (MessageReceived $e) => print "[{$name}] {$e->message->text}\n");
+}
+while (true) {
+    foreach ($accounts as $client) {
+        $client->pump(0.2);
+    }
+}
+```
+
+Each account runs its own headless Chrome.
+
 ### Options
 
 ```php
@@ -195,6 +261,8 @@ new Client(new ClientOptions(
     headless: true,
     browserExecutable: null,                     // auto-detected
     requestTimeoutSeconds: 30,
+    fileTimeoutSeconds: 300,
+    maxDownloadBytes: 100 * 1024 * 1024,
 ));
 ```
 
@@ -208,6 +276,8 @@ in your application.
 pam composer verify            # PHPStan level 9 + PHPUnit
 pam tests/integration/qr.php   # opens Telegram Web and decodes a login QR
 pam tests/integration/enroll.php  # interactive login, then lists chats
+PAM_TGW_SESSION=.pam-telegram-web/session pam tests/integration/live.php
+                               # every operation, in your Saved Messages only; deletes what it sent
 ```
 
 ## Architecture

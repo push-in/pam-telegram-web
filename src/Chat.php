@@ -70,9 +70,37 @@ final class Chat
         return $list;
     }
 
-    public function sendMessage(string $text): void
+    /** @param array<string, mixed> $options see Client::sendMessage() */
+    public function sendMessage(string $text, array $options = []): ?Message
     {
-        $this->client->sendMessage($this->id, $text);
+        return $this->client->sendMessage($this->id, $text, $options);
+    }
+
+    /** @param array<string, mixed> $options see Client::sendFile() */
+    public function sendFile(string $path, string $caption = '', array $options = []): ?Message
+    {
+        return $this->client->sendFile($this->id, $path, $caption, $options);
+    }
+
+    public function markAsRead(): void
+    {
+        $this->client->markAsRead($this->id);
+    }
+
+    public function sendAction(ChatAction $action = ChatAction::Typing): void
+    {
+        $this->client->sendChatAction($this->id, $action);
+    }
+
+    /** @return list<User> */
+    public function members(int $limit = 200): array
+    {
+        return $this->client->getMembers($this->id, $limit);
+    }
+
+    public function leave(): void
+    {
+        $this->client->leave($this->id);
     }
 
     /** @return list<Message> */

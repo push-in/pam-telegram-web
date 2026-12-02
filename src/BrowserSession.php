@@ -7,6 +7,7 @@ namespace Pam\TelegramWeb;
 use Pam\Browser\Browser;
 use Pam\Browser\Chromium\ExecutableLocator;
 use Pam\Browser\Chromium\LaunchOptions;
+use Pam\Browser\Exception\ProtocolException;
 use Pam\Browser\Page;
 use Pam\TelegramWeb\Exception\TelegramWebException;
 
@@ -73,16 +74,33 @@ final class BrowserSession implements Session
             throw new \InvalidArgumentException('Bridge function name is invalid.');
         }
         $page = $this->page();
-        $page->waitForFunction('!!globalThis.PamTelegram', $timeout, 0.1);
+        $deadline = microtime(true) + $timeout;
+        $page->waitForFunction('!!(globalThis.PamTelegram && globalThis.PamTelegram.startJob)', $timeout, 0.1);
         $encoded = json_encode($arguments, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $result = $page->evaluate(
-            "(async () => JSON.stringify(await globalThis.PamTelegram.{$function}(...{$encoded})))()",
-        );
-        if (!is_string($result)) {
-            return null;
-        }
 
-        return json_decode($result, true, 512, JSON_THROW_ON_ERROR);
+        try {
+            $job = $page->evaluate("globalThis.PamTelegram.startJob('{$function}', {$encoded})");
+            if (!is_int($job)) {
+                throw new TelegramWebException("Unable to start {$function}().");
+            }
+            while (true) {
+                $remaining = $deadline - microtime(true);
+                if ($remaining <= 0) {
+                    $page->evaluate("globalThis.PamTelegram.jobCancel({$job})");
+                    throw new TelegramWebException(sprintf('Telegram Web did not finish %s() in %.0f s.', $function, $timeout));
+                }
+                // Each poll stays far below the 30 s DevTools limit.
+                $waitMs = (int) max(50, min(10_000, $remaining * 1000));
+                $result = $page->evaluate("(async () => JSON.stringify(await globalThis.PamTelegram.jobWait({$job}, {$waitMs})))()");
+                $state = is_string($result) ? json_decode($result, true, 512, JSON_THROW_ON_ERROR) : null;
+                if (is_array($state) && ($state['done'] ?? false) === true) {
+                    return $state['value'] ?? null;
+                }
+            }
+        } catch (ProtocolException $error) {
+            $message = preg_replace('/^JavaScript evaluation failed: (Error: )?/', '', $error->getMessage()) ?? $error->getMessage();
+            throw new TelegramWebException($message, 0, $error);
+        }
     }
 
     public function close(): void

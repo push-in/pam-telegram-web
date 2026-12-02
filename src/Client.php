@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Pam\TelegramWeb;
 
+use Pam\TelegramWeb\Event\ErrorOccurred;
 use Pam\TelegramWeb\Event\LoggedOut;
+use Pam\TelegramWeb\Event\MessageEdited;
 use Pam\TelegramWeb\Event\MessageReceived;
+use Pam\TelegramWeb\Event\MessagesDeleted;
 use Pam\TelegramWeb\Event\PasswordRequired;
 use Pam\TelegramWeb\Event\QrCodeReceived;
 use Pam\TelegramWeb\Event\Ready;
@@ -23,6 +26,9 @@ use Pam\TelegramWeb\Support\Payload;
  */
 final class Client
 {
+    /** Raw bytes per chunk: 6 MiB is 8 MiB in base64, well under Chrome DevTools' 16 MiB messages. */
+    private const CHUNK_BYTES = 6 * 1024 * 1024;
+
     /** @var array<string, list<\Closure>> */
     private array $listeners = [];
     private readonly Session $session;
@@ -61,6 +67,22 @@ final class Client
     public function onLoggedOut(callable $listener): self
     {
         return $this->on(LoggedOut::class, $listener);
+    }
+
+    public function onMessageEdited(callable $listener): self
+    {
+        return $this->on(MessageEdited::class, $listener);
+    }
+
+    public function onMessagesDeleted(callable $listener): self
+    {
+        return $this->on(MessagesDeleted::class, $listener);
+    }
+
+    /** With an error listener, an exception in another listener is reported here instead of ending run(). */
+    public function onError(callable $listener): self
+    {
+        return $this->on(ErrorOccurred::class, $listener);
     }
 
     /** Opens Telegram Web. Called by run(); call it yourself to drive pump(). */
@@ -185,14 +207,209 @@ final class Client
     /**
      * Sends a text message through Telegram Web (it appears in your other devices too).
      *
-     * @param array<string, mixed> $options Telegram Web sendText options, e.g. replyToMsgId
+     * @param array<string, mixed> $options replyTo (message id), silent, noWebpage
+     *
+     * @return ?Message the sent message, or null if Telegram took more than 15 s to confirm it
      */
-    public function sendMessage(int $chatId, string $text, array $options = []): void
+    public function sendMessage(int $chatId, string $text, array $options = []): ?Message
     {
         if ($text === '') {
             throw new \InvalidArgumentException('Message text cannot be empty.');
         }
-        $this->session->call('sendText', [$chatId, $text, $options], $this->options->requestTimeoutSeconds);
+
+        return $this->sentMessage($this->session->call(
+            'sendText',
+            [$chatId, $text, $this->sendingOptions($options)],
+            $this->options->requestTimeoutSeconds + 15,
+        ));
+    }
+
+    /**
+     * Sends a photo, video or any file. JPEG/PNG/WebP images go as photos and MP4/WebM videos
+     * as videos, unless asDocument is set. Waits until the upload is done.
+     *
+     * @param array<string, mixed> $options replyTo, silent, asDocument, fileName, mimeType
+     */
+    public function sendFile(int $chatId, string $path, string $caption = '', array $options = []): ?Message
+    {
+        if (!is_file($path) || !is_readable($path)) {
+            throw new \InvalidArgumentException("File {$path} is not readable.");
+        }
+        $handle = fopen($path, 'rb') ?: throw new TelegramWebException("Unable to open {$path}.");
+        try {
+            $key = $this->uploadToPage($handle);
+        } finally {
+            fclose($handle);
+        }
+        $name = is_string($options['fileName'] ?? null) ? $options['fileName'] : basename($path);
+        $mime = is_string($options['mimeType'] ?? null) ? $options['mimeType'] : self::mimeType($path, $name);
+
+        return $this->sendUploaded($chatId, $key, $name, $mime, $caption, $options);
+    }
+
+    /**
+     * Same as sendFile(), from bytes in memory.
+     *
+     * @param array<string, mixed> $options replyTo, silent, asDocument, mimeType
+     */
+    public function sendFileContents(int $chatId, string $contents, string $fileName, string $caption = '', array $options = []): ?Message
+    {
+        $handle = fopen('php://temp', 'w+b') ?: throw new TelegramWebException('Unable to buffer the file.');
+        try {
+            fwrite($handle, $contents);
+            rewind($handle);
+            $key = $this->uploadToPage($handle);
+        } finally {
+            fclose($handle);
+        }
+        $mime = is_string($options['mimeType'] ?? null) ? $options['mimeType'] : self::mimeType(null, $fileName);
+
+        return $this->sendUploaded($chatId, $key, $fileName, $mime, $caption, $options);
+    }
+
+    /** Downloads the photo or file of a message (up to ClientOptions::$maxDownloadBytes). */
+    public function downloadMedia(int $chatId, int $messageId): DownloadedFile
+    {
+        $key = 'download-' . bin2hex(random_bytes(8));
+        try {
+            $info = Payload::object($this->session->call(
+                'download',
+                [$chatId, $messageId, $key, $this->options->maxDownloadBytes],
+                $this->options->fileTimeoutSeconds,
+            ));
+            $size = Payload::id($info, 'size') ?? 0;
+            $contents = '';
+            for ($offset = 0; $offset < $size; $offset += self::CHUNK_BYTES) {
+                $chunk = $this->session->call('bufferRead', [$key, $offset, self::CHUNK_BYTES], $this->options->requestTimeoutSeconds);
+                $bytes = is_string($chunk) ? base64_decode($chunk, true) : false;
+                if ($bytes === false) {
+                    throw new TelegramWebException('The download was corrupted.');
+                }
+                $contents .= $bytes;
+            }
+        } finally {
+            $this->session->call('bufferDrop', [$key]);
+        }
+
+        return new DownloadedFile(
+            Payload::string($info, 'name') ?? "file_{$messageId}",
+            Payload::string($info, 'mime') ?? 'application/octet-stream',
+            $contents,
+        );
+    }
+
+    /** Edits the text (or caption) of one of your messages. */
+    public function editMessage(int $chatId, int $messageId, string $text): void
+    {
+        $this->session->call('editMessage', [$chatId, $messageId, $text], $this->options->requestTimeoutSeconds);
+    }
+
+    /**
+     * @param list<int> $messageIds
+     * @param bool $forEveryone also delete for the other side, when Telegram allows it
+     */
+    public function deleteMessages(int $chatId, array $messageIds, bool $forEveryone = true): void
+    {
+        if ($messageIds !== []) {
+            $this->session->call('deleteMessages', [$chatId, $messageIds, $forEveryone], $this->options->requestTimeoutSeconds);
+        }
+    }
+
+    /**
+     * @param list<int> $messageIds
+     * @param array{dropAuthor?: bool, silent?: bool} $options dropAuthor sends them as copies
+     */
+    public function forwardMessages(int $fromChatId, array $messageIds, int $toChatId, array $options = []): void
+    {
+        if ($messageIds !== []) {
+            $this->session->call('forwardMessages', [$fromChatId, $messageIds, $toChatId, $options], $this->options->requestTimeoutSeconds);
+        }
+    }
+
+    /** Sets your reaction to a message, e.g. '👍'; null removes it. */
+    public function react(int $chatId, int $messageId, ?string $emoji): void
+    {
+        $this->invoke('messages.sendReaction', [
+            'peer' => $this->inputPeer($chatId),
+            'msg_id' => $messageId,
+            'reaction' => $emoji === null || $emoji === '' ? [] : [['_' => 'reactionEmoji', 'emoticon' => $emoji]],
+        ]);
+    }
+
+    /** Marks every message of the chat as read. */
+    public function markAsRead(int $chatId): void
+    {
+        $this->session->call('markAsRead', [$chatId], $this->options->requestTimeoutSeconds);
+    }
+
+    /** Shows "typing…" (or another action) to the chat for a few seconds. */
+    public function sendChatAction(int $chatId, ChatAction $action = ChatAction::Typing): void
+    {
+        $this->session->call('setTyping', [$chatId, $action->value], $this->options->requestTimeoutSeconds);
+    }
+
+    /**
+     * Members of a group, or subscribers of a channel you administer.
+     *
+     * @return list<User>
+     */
+    public function getMembers(int $chatId, int $limit = 200): array
+    {
+        if ($chatId > 0) {
+            throw new \InvalidArgumentException('Members exist only in groups and channels.');
+        }
+        if ($limit < 1 || $limit > 200) {
+            throw new \InvalidArgumentException('Member limit must be 1-200.');
+        }
+        $peer = $this->inputPeer($chatId);
+        if (($peer['_'] ?? null) === 'inputPeerChannel') {
+            $result = Payload::object($this->invoke('channels.getParticipants', [
+                'channel' => ['_' => 'inputChannel', 'channel_id' => $peer['channel_id'] ?? null, 'access_hash' => $peer['access_hash'] ?? null],
+                'filter' => ['_' => 'channelParticipantsRecent'],
+                'offset' => 0,
+                'limit' => $limit,
+                'hash' => 0,
+            ]));
+        } else {
+            $result = Payload::object($this->invoke('messages.getFullChat', ['chat_id' => -$chatId]));
+        }
+
+        return array_slice(array_map(User::fromPayload(...), Payload::objects($result['users'] ?? null)), 0, $limit);
+    }
+
+    /** Peer id of a @username: users > 0, groups and channels < 0. */
+    public function resolveUsername(string $username): int
+    {
+        $username = ltrim(trim($username), '@');
+        if (preg_match('/^[A-Za-z][A-Za-z0-9_]{3,31}$/D', $username) !== 1) {
+            throw new \InvalidArgumentException('Username is invalid.');
+        }
+        $peerId = $this->session->call('resolveUsername', [$username], $this->options->requestTimeoutSeconds);
+        if (!is_int($peerId) || $peerId === 0) {
+            throw new TelegramWebException("@{$username} was not found.");
+        }
+
+        return $peerId;
+    }
+
+    /** Joins a group or channel by @username, t.me link or invite link (t.me/+…). Returns its chat id. */
+    public function join(string $usernameOrLink): int
+    {
+        $chatId = $this->session->call('join', [trim($usernameOrLink)], $this->options->requestTimeoutSeconds);
+        if (!is_int($chatId) || $chatId >= 0) {
+            throw new TelegramWebException('Unable to join that chat.');
+        }
+
+        return $chatId;
+    }
+
+    /** Leaves a group or channel. */
+    public function leave(int $chatId): void
+    {
+        if ($chatId > 0) {
+            throw new \InvalidArgumentException('Only groups and channels can be left.');
+        }
+        $this->session->call('leave', [$chatId], $this->options->requestTimeoutSeconds);
     }
 
     /**
@@ -267,6 +484,29 @@ final class Client
                     )));
                 }
                 break;
+            case 'message_edited':
+                $message = Payload::object($payload['message'] ?? null);
+                if ($message !== []) {
+                    $this->emit(new MessageEdited(Message::fromPayload(
+                        $this,
+                        $message,
+                        senderName: Payload::string($payload, 'sender'),
+                        chatTitle: Payload::string($payload, 'chat'),
+                    )));
+                }
+                break;
+            case 'messages_deleted':
+                $ids = [];
+                foreach (is_array($payload['ids'] ?? null) ? $payload['ids'] : [] as $id) {
+                    if (is_int($id) && $id > 0) {
+                        $ids[] = $id;
+                    }
+                }
+                $chatId = Payload::id($payload, 'chatId');
+                if ($chatId !== null && $ids !== []) {
+                    $this->emit(new MessagesDeleted($chatId, $ids));
+                }
+                break;
             case 'logout':
                 $this->ready = false;
                 $this->me = null;
@@ -303,6 +543,96 @@ final class Client
         };
     }
 
+    /** @param resource $handle */
+    private function uploadToPage($handle): string
+    {
+        $key = 'upload-' . bin2hex(random_bytes(8));
+        try {
+            while (!feof($handle)) {
+                $chunk = fread($handle, self::CHUNK_BYTES);
+                if ($chunk === false) {
+                    throw new TelegramWebException('Unable to read the file.');
+                }
+                if ($chunk !== '') {
+                    $this->session->call('bufferAppend', [$key, base64_encode($chunk)], $this->options->requestTimeoutSeconds);
+                }
+            }
+        } catch (\Throwable $error) {
+            $this->session->call('bufferDrop', [$key]);
+            throw $error;
+        }
+
+        return $key;
+    }
+
+    /** @param array<string, mixed> $options */
+    private function sendUploaded(int $chatId, string $key, string $name, string $mime, string $caption, array $options): ?Message
+    {
+        $timeout = $this->options->fileTimeoutSeconds;
+
+        return $this->sentMessage($this->session->call(
+            'sendFile',
+            [$chatId, $key, $name, $mime, ['caption' => $caption, 'asDocument' => ($options['asDocument'] ?? false) === true] + $this->sendingOptions($options), (int) ($timeout * 1000)],
+            $timeout + 5,
+        ));
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     *
+     * @return array<string, int|bool>
+     */
+    private function sendingOptions(array $options): array
+    {
+        $result = [];
+        if (is_int($options['replyTo'] ?? null)) {
+            $result['replyTo'] = $options['replyTo'];
+        }
+        foreach (['silent', 'noWebpage'] as $flag) {
+            if (($options[$flag] ?? false) === true) {
+                $result[$flag] = true;
+            }
+        }
+
+        return $result;
+    }
+
+    private function sentMessage(mixed $payload): ?Message
+    {
+        $message = Payload::object($payload);
+
+        return $message === [] ? null : Message::fromPayload($this, $message);
+    }
+
+    private static function mimeType(?string $path, string $name): string
+    {
+        if ($path !== null && \function_exists('mime_content_type')) {
+            $detected = @mime_content_type($path);
+            if (is_string($detected) && $detected !== '' && $detected !== 'application/octet-stream') {
+                return $detected;
+            }
+        }
+
+        return match (strtolower(pathinfo($name, PATHINFO_EXTENSION))) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+            'mp4' => 'video/mp4',
+            'webm' => 'video/webm',
+            'mov' => 'video/quicktime',
+            'mp3' => 'audio/mpeg',
+            'ogg', 'oga' => 'audio/ogg',
+            'm4a' => 'audio/mp4',
+            'pdf' => 'application/pdf',
+            'zip' => 'application/zip',
+            'txt' => 'text/plain',
+            'json' => 'application/json',
+            'csv' => 'text/csv',
+            default => 'application/octet-stream',
+        };
+    }
+
     private function on(string $event, callable $listener): self
     {
         $this->listeners[$event][] = \Closure::fromCallable($listener);
@@ -313,7 +643,14 @@ final class Client
     private function emit(object $event): void
     {
         foreach ($this->listeners[$event::class] ?? [] as $listener) {
-            $listener($event);
+            try {
+                $listener($event);
+            } catch (\Throwable $error) {
+                if ($event instanceof ErrorOccurred || ($this->listeners[ErrorOccurred::class] ?? []) === []) {
+                    throw $error;
+                }
+                $this->emit(new ErrorOccurred($error, $event));
+            }
         }
     }
 }

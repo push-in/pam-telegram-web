@@ -23,6 +23,12 @@ final class Message
         /** Chat name, when known (live events). */
         public readonly ?string $chatTitle = null,
         public readonly array $raw = [],
+        public readonly ?MediaType $mediaType = null,
+        public readonly ?string $fileName = null,
+        public readonly ?string $mimeType = null,
+        public readonly ?int $fileSize = null,
+        public readonly ?int $replyToId = null,
+        public readonly ?int $editDate = null,
     ) {
     }
 
@@ -42,6 +48,16 @@ final class Message
         }
         $from = $fromId !== null && $fromId > 0 ? ($users[$fromId] ?? null) : null;
 
+        $mediaType = MediaType::fromMedia($message['media'] ?? null);
+        $document = Payload::object(Payload::object($message['media'] ?? null)['document'] ?? null);
+        $fileName = null;
+        foreach (Payload::objects($document['attributes'] ?? null) as $attribute) {
+            if (($attribute['_'] ?? null) === 'documentAttributeFilename') {
+                $fileName = Payload::string($attribute, 'file_name');
+            }
+        }
+        $replyTo = Payload::object($message['reply_to'] ?? null);
+
         return new self(
             $client,
             Payload::id($message, 'id') ?? Payload::id($message, 'mid') ?? 0,
@@ -51,17 +67,63 @@ final class Message
             Payload::string($message, 'message') ?? '',
             Payload::id($message, 'date') ?? 0,
             $outgoing,
-            is_array($message['media'] ?? null),
+            $mediaType !== null,
             $chatTitle,
             $message,
+            $mediaType,
+            $fileName,
+            $mediaType === MediaType::Photo ? 'image/jpeg' : Payload::string($document, 'mime_type'),
+            Payload::id($document, 'size'),
+            Payload::id($replyTo, 'reply_to_msg_id'),
+            Payload::id($message, 'edit_date'),
         );
     }
 
-    /** Sends a message to the same chat. */
-    public function reply(string $text): void
+    /**
+     * Replies to this message in the same chat.
+     *
+     * @param array<string, mixed> $options see Client::sendMessage()
+     */
+    public function reply(string $text, array $options = []): ?self
     {
-        // Telegram Web addresses messages by its local id (mid).
-        $mid = Payload::id($this->raw, 'mid') ?? $this->id;
-        $this->client->sendMessage($this->chatId, $text, ['replyToMsgId' => $mid]);
+        return $this->client->sendMessage($this->chatId, $text, ['replyTo' => $this->id] + $options);
+    }
+
+    /**
+     * Replies with a photo, video or file.
+     *
+     * @param array<string, mixed> $options see Client::sendFile()
+     */
+    public function replyWithFile(string $path, string $caption = '', array $options = []): ?self
+    {
+        return $this->client->sendFile($this->chatId, $path, $caption, ['replyTo' => $this->id] + $options);
+    }
+
+    public function edit(string $text): void
+    {
+        $this->client->editMessage($this->chatId, $this->id, $text);
+    }
+
+    /** Deletes the message, for everyone by default (when Telegram allows it). */
+    public function delete(bool $forEveryone = true): void
+    {
+        $this->client->deleteMessages($this->chatId, [$this->id], $forEveryone);
+    }
+
+    public function forwardTo(int $chatId): void
+    {
+        $this->client->forwardMessages($this->chatId, [$this->id], $chatId);
+    }
+
+    /** Sets your reaction, e.g. '👍'; null removes it. */
+    public function react(?string $emoji): void
+    {
+        $this->client->react($this->chatId, $this->id, $emoji);
+    }
+
+    /** Downloads the photo or file of this message. */
+    public function download(): DownloadedFile
+    {
+        return $this->client->downloadMedia($this->chatId, $this->id);
     }
 }

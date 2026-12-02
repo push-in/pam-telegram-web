@@ -101,7 +101,7 @@ final class ClientTest extends TestCase
 
         $received->reply('pong');
         self::assertSame('sendText', $this->session->calls[0]['function']);
-        self::assertSame([42, 'pong', ['replyToMsgId' => 55]], $this->session->calls[0]['arguments']);
+        self::assertSame([42, 'pong', ['replyTo' => 55]], $this->session->calls[0]['arguments']);
     }
 
     public function testGetChatsMapsDialogs(): void
