@@ -23,6 +23,10 @@ and gives you typed chats, messages and events, plus every method of the
 Telegram API through the web client's own connection. No Node.js, no
 Puppeteer and no `api_id` needed.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/push-in/pam-telegram-web/main/docs/web-chats.svg" alt="Terminal: logged in as Alex Doe, recent chats with unread counts and live messages, one answered with pong" width="760">
+</p>
+
 Building a bot instead? Use [`pushinbr/pam-telegram`](https://github.com/push-in/pam-telegram).
 
 ## Start here
@@ -115,6 +119,10 @@ try {
 pam listen.php
 ```
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/push-in/pam-telegram-web/main/docs/web-login.svg" alt="Terminal: login QR code with the steps scan, type your password, done" width="760">
+</p>
+
 Scan the QR with your phone and type your two-step password if you have one.
 The login is saved in `.pam-telegram-web/`, so the next run connects
 directly. `Ctrl+C` stops the client and closes the browser.
@@ -144,6 +152,8 @@ $message->reply('Got it');
 ```
 
 Messages are sent by Telegram Web itself, so they appear on all your devices.
+
+> Screenshots use fictional names and a sample QR code that does not log in.
 
 ### Events
 

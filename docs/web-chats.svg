@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="420" viewBox="0 0 760 420" role="img" aria-label="pam listen.php — chats and live messages">
+<rect width="760" height="420" rx="12" fill="#0d1117"/>
+<path d="M0 12a12 12 0 0 1 12-12h736a12 12 0 0 1 12 12v24H0z" fill="#161b22"/>
+<circle cx="22" cy="18" r="6" fill="#ff5f57"/>
+<circle cx="42" cy="18" r="6" fill="#febc2e"/>
+<circle cx="62" cy="18" r="6" fill="#28c840"/>
+<text x="380.0" y="23" fill="#7d8590" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'DejaVu Sans',sans-serif" font-size="13" text-anchor="middle">pam listen.php — chats and live messages</text>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace" font-size="14" style="white-space:pre" xml:space="preserve">
+<text x="24" y="62"><tspan fill="#3fb950">$ </tspan><tspan fill="#e6edf3" font-weight="bold">pam listen.php</tspan></text>
+<text x="24" y="83"><tspan fill="#3fb950">✓ Telegram connected as </tspan><tspan fill="#3fb950" font-weight="bold">Alex Doe</tspan></text>
+<text x="24" y="125"><tspan fill="#e6edf3" font-weight="bold">Recent chats:</tspan></text>
+<text x="24" y="146"><tspan fill="#bc8cff">  group    </tspan><tspan fill="#d29922">  3 unread  </tspan><tspan fill="#e6edf3">Dev Team</tspan></text>
+<text x="24" y="167"><tspan fill="#58a6ff">  private  </tspan><tspan fill="#d29922">  1 unread  </tspan><tspan fill="#e6edf3">Ana Souza</tspan></text>
+<text x="24" y="188"><tspan fill="#ffa657">  bot      </tspan><tspan fill="#7d8590">  0 unread  </tspan><tspan fill="#e6edf3">Acme Bank Bot</tspan></text>
+<text x="24" y="209"><tspan fill="#39c5cf">  channel  </tspan><tspan fill="#d29922"> 12 unread  </tspan><tspan fill="#e6edf3">PAM News</tspan></text>
+<text x="24" y="230"><tspan fill="#58a6ff">  private  </tspan><tspan fill="#7d8590">  0 unread  </tspan><tspan fill="#e6edf3">Saved Messages</tspan></text>
+<text x="24" y="251"><tspan fill="#bc8cff">  group    </tspan><tspan fill="#7d8590">  0 unread  </tspan><tspan fill="#e6edf3">Family</tspan></text>
+<text x="24" y="293"><tspan fill="#7d8590">Waiting for messages… (Ctrl+C to stop)</tspan></text>
+<text x="24" y="314"><tspan fill="#bc8cff">[Dev Team] </tspan><tspan fill="#e6edf3" font-weight="bold">Maria: </tspan><tspan fill="#e6edf3">deploy is green</tspan></text>
+<text x="24" y="335"><tspan fill="#58a6ff">[Ana Souza] </tspan><tspan fill="#e6edf3" font-weight="bold">Ana Souza: </tspan><tspan fill="#e6edf3">ping</tspan></text>
+<text x="24" y="356"><tspan fill="#58a6ff">[Ana Souza] </tspan><tspan fill="#3fb950" font-weight="bold">Alex Doe: </tspan><tspan fill="#3fb950">pong</tspan><tspan fill="#7d8590">   ← $message-&gt;reply()</tspan></text>
+<text x="24" y="377"><tspan fill="#39c5cf">[PAM News] </tspan><tspan fill="#e6edf3" font-weight="bold">PAM News: </tspan><tspan fill="#e6edf3">[media] PAM Telegram Web 0.1 is out</tspan></text>
+</g>
+
+</svg>
