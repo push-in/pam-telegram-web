@@ -19,6 +19,8 @@
         }
     };
     const managers = () => globalThis.rootScope.managers;
+    // Telegram Web rejects with {type: 'MESSAGE_ID_INVALID'} objects rather than Errors.
+    const errorText = (error) => (error && (error.message || error.type || error.description)) || String(error);
     const myId = () => Number(globalThis.rootScope.myId || 0);
 
     // ---- QR login --------------------------------------------------------------
@@ -474,7 +476,16 @@
         join: async (target) => {
             const invite = /(?:t\.me\/\+|t\.me\/joinchat\/|tg:\/\/join\?invite=)([\w-]+)/.exec(target);
             if (invite) {
-                const chatId = await managers().appChatInvitesManager.importChatInvite(invite[1]);
+                let chatId;
+                try {
+                    chatId = await managers().appChatInvitesManager.importChatInvite(invite[1]);
+                } catch (error) {
+                    if (errorText(error) !== 'USER_ALREADY_PARTICIPANT') {
+                        throw error;
+                    }
+                    const known = await managers().apiManager.invokeApi('messages.checkChatInvite', { hash: invite[1] });
+                    chatId = known && known.chat ? known.chat.id : null;
+                }
                 if (typeof chatId !== 'number' && typeof chatId !== 'string') {
                     throw new Error('This invite needs a confirmation that only the Telegram app can show.');
                 }
@@ -489,6 +500,29 @@
                 await managers().appChatsManager.joinChannel(peer.id);
             }
             return -peer.id;
+        },
+
+        /** Creates a supergroup (megagroup) or a broadcast channel; returns its peer id. */
+        createChannel: async (title, about, megagroup, userIds) => {
+            const channelId = await managers().appChatsManager.createChannel({
+                title,
+                about: about || '',
+                ...(megagroup ? { megagroup: true } : { broadcast: true }),
+            });
+            if (userIds && userIds.length) {
+                await managers().appChatsManager.inviteToChannel(channelId, userIds);
+            }
+            return -Number(channelId);
+        },
+
+        /** Deletes a group or channel you own, for everyone. */
+        deleteChat: async (peerId) => {
+            if (await isChannel(peerId)) {
+                await managers().appChatsManager.deleteChannel(-peerId);
+            } else {
+                await managers().appChatsManager.deleteChat(-peerId);
+            }
+            return true;
         },
 
         leave: async (peerId) => {
@@ -526,7 +560,6 @@
     const api = globalThis.PamTelegram;
     const jobs = new Map();
     let jobSequence = 0;
-    const errorText = (error) => (error && (error.message || error.type || error.description)) || String(error);
     api.startJob = (name, args) => {
         if (typeof api[name] !== 'function' || /^(startJob|jobWait|jobCancel)$/.test(name)) {
             throw new Error(`Unknown bridge function ${name}.`);

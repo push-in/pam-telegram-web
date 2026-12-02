@@ -131,7 +131,7 @@ final class MessagingTest extends TestCase
         $message = Message::fromPayload($this->client, [
             'id' => 1, 'peerId' => 42, 'message' => '', 'date' => 1,
             'media' => $document([['_' => 'documentAttributeFilename', 'file_name' => 'a.pdf']]) + [],
-            'reply_to' => ['_' => 'messageReplyHeader', 'reply_to_msg_id' => 9],
+            'reply_to' => ['_' => 'messageReplyHeader', 'reply_to_msg_id' => 0x100000000 + 9],
         ]);
         self::assertSame([true, MediaType::Document, 'a.pdf', 9], [$message->hasMedia, $message->mediaType, $message->fileName, $message->replyToId]);
     }
@@ -164,6 +164,24 @@ final class MessagingTest extends TestCase
 
         $this->expectException(\InvalidArgumentException::class);
         $this->client->resolveUsername('a b');
+    }
+
+    public function testCreateGroupChannelAndInviteLink(): void
+    {
+        $this->session->results['createChannel'] = -1700;
+        $this->session->results['inputPeer'] = ['_' => 'inputPeerChannel', 'channel_id' => 1700, 'access_hash' => '5'];
+        $this->session->results['invoke:messages.exportChatInvite'] = ['_' => 'chatInviteExported', 'link' => 'https://t.me/+abc'];
+
+        self::assertSame(-1700, $this->client->createGroup(' Team ', 'about', [42]));
+        self::assertSame(['Team', 'about', true, [42]], $this->session->calls[0]['arguments']);
+        $this->client->createChannel('News');
+        self::assertSame(['News', '', false, []], $this->session->calls[1]['arguments']);
+        self::assertSame('https://t.me/+abc', $this->client->inviteLink(-1700));
+        $this->client->deleteChat(-1700);
+        self::assertSame(['deleteChat', [-1700]], [$this->lastCall()['function'], $this->lastCall()['arguments']]);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->client->createGroup('  ');
     }
 
     public function testEditedAndDeletedEvents(): void

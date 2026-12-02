@@ -60,7 +60,7 @@ final class Message
 
         return new self(
             $client,
-            Payload::id($message, 'id') ?? Payload::id($message, 'mid') ?? 0,
+            self::serverId(Payload::id($message, 'id') ?? Payload::id($message, 'mid') ?? 0),
             $chatId,
             $fromId,
             $senderName ?? ($from === null ? null : User::fromPayload($from)->name()),
@@ -74,9 +74,15 @@ final class Message
             $fileName,
             $mediaType === MediaType::Photo ? 'image/jpeg' : Payload::string($document, 'mime_type'),
             Payload::id($document, 'size'),
-            Payload::id($replyTo, 'reply_to_msg_id'),
+            ($replyToId = Payload::id($replyTo, 'reply_to_msg_id')) === null ? null : self::serverId($replyToId),
             Payload::id($message, 'edit_date'),
         );
+    }
+
+    /** Telegram Web keys channel messages by a local id (2^32 + the server id); PHP always uses the server id. */
+    private static function serverId(int $id): int
+    {
+        return $id >= 0x100000000 ? $id % 0x100000000 : $id;
     }
 
     /**

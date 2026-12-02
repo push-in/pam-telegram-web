@@ -98,7 +98,10 @@ final class BrowserSession implements Session
                 }
             }
         } catch (ProtocolException $error) {
+            // Keep Telegram's error text, not the JavaScript stack under it.
             $message = preg_replace('/^JavaScript evaluation failed: (Error: )?/', '', $error->getMessage()) ?? $error->getMessage();
+            $message = strtok($message, "\n") ?: $message;
+            $message = preg_replace('/^CODE#\d+ /', '', $message) ?? $message;
             throw new TelegramWebException($message, 0, $error);
         }
     }

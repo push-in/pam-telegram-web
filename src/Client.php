@@ -403,6 +403,39 @@ final class Client
         return $chatId;
     }
 
+    /**
+     * Creates a group (a supergroup, so it has history, reactions and invite links) and returns its chat id.
+     *
+     * @param list<int> $userIds people to add, who must allow being added by you
+     */
+    public function createGroup(string $title, string $about = '', array $userIds = []): int
+    {
+        return $this->createChannelOrGroup($title, $about, true, $userIds);
+    }
+
+    /** Creates a broadcast channel and returns its chat id. */
+    public function createChannel(string $title, string $about = ''): int
+    {
+        return $this->createChannelOrGroup($title, $about, false, []);
+    }
+
+    /** A new invite link for a group or channel you administer. */
+    public function inviteLink(int $chatId): string
+    {
+        $invite = Payload::object($this->invoke('messages.exportChatInvite', ['peer' => $this->inputPeer($chatId)]));
+
+        return Payload::string($invite, 'link') ?? throw new TelegramWebException('Telegram returned no invite link.');
+    }
+
+    /** Deletes a group or channel you own, with its whole history, for everyone. This cannot be undone. */
+    public function deleteChat(int $chatId): void
+    {
+        if ($chatId > 0) {
+            throw new \InvalidArgumentException('Only groups and channels can be deleted.');
+        }
+        $this->session->call('deleteChat', [$chatId], $this->options->requestTimeoutSeconds);
+    }
+
     /** Leaves a group or channel. */
     public function leave(int $chatId): void
     {
@@ -541,6 +574,21 @@ final class Client
             }
             pcntl_async_signals($async);
         };
+    }
+
+    /** @param list<int> $userIds */
+    private function createChannelOrGroup(string $title, string $about, bool $group, array $userIds): int
+    {
+        $title = trim($title);
+        if ($title === '' || mb_strlen($title) > 128) {
+            throw new \InvalidArgumentException('Title must have 1-128 characters.');
+        }
+        $chatId = $this->session->call('createChannel', [$title, $about, $group, $userIds], $this->options->requestTimeoutSeconds);
+        if (!is_int($chatId) || $chatId >= 0) {
+            throw new TelegramWebException('Telegram did not create the chat.');
+        }
+
+        return $chatId;
     }
 
     /** @param resource $handle */

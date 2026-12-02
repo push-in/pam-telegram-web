@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 - 2026-12-02
+
+- `createGroup()`, `createChannel()`, `inviteLink()` and `deleteChat()`.
+- `join()` with an invite link of a group you are already in returns its id instead of failing.
+- `Message::$replyToId` (and `$id`) are Telegram's message ids for channels and supergroups too.
+- Errors keep Telegram's text (e.g. `USER_ALREADY_PARTICIPANT`) without the JavaScript stack.
+- `tests/integration/group.php`: an end-to-end run in a group with only you.
+
 ## 0.2.0 - 2026-12-02
 
 - Photos, videos and files: `sendFile()`, `sendFileContents()`, `Message::replyWithFile()`, `downloadMedia()` / `Message::download()` with `DownloadedFile::saveTo()`. Files cross in 6 MB chunks.

@@ -46,7 +46,7 @@ pam doctor
 ```bash
 mkdir my-telegram && cd my-telegram
 pam composer init --no-interaction
-pam composer require pushinbr/pam-telegram-web:^0.2
+pam composer require pushinbr/pam-telegram-web:^0.3
 ```
 
 Chrome or Chromium must be installed on the host.
@@ -170,7 +170,8 @@ if ($message->hasMedia) {
 }
 ```
 
-JPEG, PNG and WebP go as photos and MP4/WebM as videos. Files cross to the
+JPEG, PNG and WebP go as photos and MP4/WebM as videos (Telegram shows a video
+without an audio track as a GIF). Files cross to the
 browser in 6 MB chunks; `ClientOptions` sets the time limit
 (`fileTimeoutSeconds`, 300 s) and the largest download (`maxDownloadBytes`, 100 MB).
 
@@ -191,10 +192,15 @@ $client->sendChatAction($chatId, ChatAction::Typing);   // "typing…" for a few
 ### Groups and channels
 
 ```php
+$groupId = $client->createGroup('Release team', 'Deploy talk', [$aliceId]);  // a supergroup; users optional
+$channelId = $client->createChannel('PAM News');
+$link = $client->inviteLink($groupId);           // https://t.me/+…
+
 $chatId = $client->join('@pam_news');           // or https://t.me/name or an invite link t.me/+AbC…
 $members = $client->getMembers($chatId, 50);    // list<User>
 $peerId = $client->resolveUsername('@someone');  // users > 0, groups and channels < 0
 $client->leave($chatId);
+$client->deleteChat($groupId);                   // a group or channel you own, for everyone
 ```
 
 ### Events
@@ -278,6 +284,8 @@ pam tests/integration/qr.php   # opens Telegram Web and decodes a login QR
 pam tests/integration/enroll.php  # interactive login, then lists chats
 PAM_TGW_SESSION=.pam-telegram-web/session pam tests/integration/live.php
                                # every operation, in your Saved Messages only; deletes what it sent
+PAM_TGW_SESSION=.pam-telegram-web/session pam tests/integration/group.php
+                               # creates a group with only you and tests media, edits, invite link, leave/join
 ```
 
 ## Architecture
