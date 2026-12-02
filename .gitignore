@@ -1,0 +1,6 @@
+/vendor/
+/.phpstan-cache/
+/.phpunit.cache/
+/composer.lock
+/.sessions/
+/.pam-telegram-web/

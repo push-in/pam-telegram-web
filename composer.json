@@ -1,0 +1,61 @@
+{
+    "name": "pushinbr/pam-telegram-web",
+    "description": "Persistent Telegram Web client for PHP on PAM: QR login, chats, history, messages and events from a real Telegram account, without Node.js or Puppeteer.",
+    "type": "library",
+    "license": "Apache-2.0",
+    "keywords": [
+        "pam",
+        "php",
+        "telegram",
+        "telegram-web",
+        "mtproto",
+        "userbot"
+    ],
+    "homepage": "https://github.com/push-in/pam-telegram-web",
+    "support": {
+        "issues": "https://github.com/push-in/pam-telegram-web/issues",
+        "source": "https://github.com/push-in/pam-telegram-web"
+    },
+    "require": {
+        "php": "^8.5",
+        "ext-gd": "*",
+        "chillerlan/php-qrcode": "^6.0",
+        "pushinbr/pam-browser": "^1.0"
+    },
+    "require-dev": {
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "Pam\\TelegramWeb\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Pam\\TelegramWeb\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "archive": {
+        "exclude": [
+            "/.github",
+            "/.phpstan-cache",
+            "/.phpunit.cache",
+            "/tests",
+            "/vendor"
+        ]
+    },
+    "scripts": {
+        "analyse": "phpstan analyse --configuration=phpstan.neon --memory-limit=1G",
+        "test": "phpunit --configuration=phpunit.xml",
+        "test:integration": "pam tests/integration/qr.php",
+        "auth:enroll": "pam tests/integration/enroll.php",
+        "verify": [
+            "@analyse",
+            "@test"
+        ]
+    }
+}
