@@ -42,7 +42,9 @@ $client->onReady(static function (Ready $event) use ($client): void {
 $client->onMessage(static function (MessageReceived $event): void {
     $message = $event->message;
     $who = $message->outgoing ? 'you' : ($message->fromName ?? (string) $message->fromId);
-    echo "[{$message->chatId}] {$who}: {$message->text}\n";
+    $chat = $message->chatTitle ?? (string) $message->chatId;
+    $text = $message->text !== '' ? $message->text : ($message->hasMedia ? '[media]' : '');
+    echo "[{$chat}] {$who}: {$text}\n";
 });
 
 $client->onLoggedOut(static function () use ($client): void {

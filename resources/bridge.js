@@ -114,15 +114,37 @@
         }
         listening = true;
         const rootScope = globalThis.rootScope;
-        rootScope.addEventListener('history_multiappend', (message) => {
-            if (message && message._ === 'message') {
-                emit('message', { message: serialize(message) });
+        rootScope.addEventListener('history_multiappend', async (message) => {
+            if (!message || message._ !== 'message') {
+                return;
             }
+            emit('message', {
+                message: serialize(message),
+                sender: await peerName(message.fromId),
+                chat: await peerName(message.peerId),
+            });
         });
         rootScope.addEventListener('connection_status_change', (status) => {
             emit('connection', { status: serialize(status) });
         });
         rootScope.addEventListener('logging_out', () => emit('logout', { reason: 'logging_out' }));
+    };
+
+    // Display name of a user (> 0) or a group/channel (< 0), from Telegram Web's cache.
+    const peerName = async (peerId) => {
+        try {
+            if (!peerId) {
+                return null;
+            }
+            if (peerId > 0) {
+                const user = await managers().appUsersManager.getUser(peerId);
+                return user ? [user.first_name, user.last_name].filter(Boolean).join(' ') || user.username || null : null;
+            }
+            const chat = await managers().appChatsManager.getChat(-peerId);
+            return chat ? chat.title || null : null;
+        } catch (error) {
+            return null;
+        }
     };
 
     // ---- Serialization ---------------------------------------------------------------

@@ -20,6 +20,8 @@ final class Message
         public readonly int $date,
         public readonly bool $outgoing,
         public readonly bool $hasMedia,
+        /** Chat name, when known (live events). */
+        public readonly ?string $chatTitle = null,
         public readonly array $raw = [],
     ) {
     }
@@ -30,7 +32,7 @@ final class Message
      * @param array<string, mixed> $message
      * @param array<int, array<string, mixed>> $users
      */
-    public static function fromPayload(Client $client, array $message, array $users = []): self
+    public static function fromPayload(Client $client, array $message, array $users = [], ?string $senderName = null, ?string $chatTitle = null): self
     {
         $chatId = Payload::id($message, 'peerId') ?? Payload::peerId($message['peer_id'] ?? null) ?? 0;
         $fromId = Payload::id($message, 'fromId') ?? Payload::peerId($message['from_id'] ?? null);
@@ -45,11 +47,12 @@ final class Message
             Payload::id($message, 'id') ?? Payload::id($message, 'mid') ?? 0,
             $chatId,
             $fromId,
-            $from === null ? null : User::fromPayload($from)->name(),
+            $senderName ?? ($from === null ? null : User::fromPayload($from)->name()),
             Payload::string($message, 'message') ?? '',
             Payload::id($message, 'date') ?? 0,
             $outgoing,
             is_array($message['media'] ?? null),
+            $chatTitle,
             $message,
         );
     }
@@ -57,6 +60,8 @@ final class Message
     /** Sends a message to the same chat. */
     public function reply(string $text): void
     {
-        $this->client->sendMessage($this->chatId, $text, ['replyToMsgId' => $this->id]);
+        // Telegram Web addresses messages by its local id (mid).
+        $mid = Payload::id($this->raw, 'mid') ?? $this->id;
+        $this->client->sendMessage($this->chatId, $text, ['replyToMsgId' => $mid]);
     }
 }

@@ -94,10 +94,10 @@ final class ClientTest extends TestCase
         $this->session->emit('message', ['message' => [
             '_' => 'message', 'mid' => 55, 'id' => 55, 'peerId' => 42, 'fromId' => 42,
             'message' => 'ping', 'date' => 1_700_000_000, 'pFlags' => [],
-        ]]);
+        ], 'sender' => 'Bob', 'chat' => 'Bob']);
 
         self::assertNotNull($received);
-        self::assertSame([55, 42, 42, 'ping', false], [$received->id, $received->chatId, $received->fromId, $received->text, $received->outgoing]);
+        self::assertSame([55, 42, 42, 'ping', false, 'Bob', 'Bob'], [$received->id, $received->chatId, $received->fromId, $received->text, $received->outgoing, $received->fromName, $received->chatTitle]);
 
         $received->reply('pong');
         self::assertSame('sendText', $this->session->calls[0]['function']);

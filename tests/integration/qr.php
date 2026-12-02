@@ -28,7 +28,7 @@ try {
     // Chromium helpers may still be flushing the throwaway profile for a moment.
     for ($attempt = 0; $attempt < 10 && is_dir($profile); ++$attempt) {
         exec('rm -rf ' . escapeshellarg($profile) . ' 2>/dev/null');
-        is_dir($profile) && usleep(300_000);
+        usleep(300_000);
     }
 }
 

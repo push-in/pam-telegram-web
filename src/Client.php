@@ -259,7 +259,12 @@ final class Client
             case 'message':
                 $message = Payload::object($payload['message'] ?? null);
                 if ($message !== []) {
-                    $this->emit(new MessageReceived(Message::fromPayload($this, $message)));
+                    $this->emit(new MessageReceived(Message::fromPayload(
+                        $this,
+                        $message,
+                        senderName: Payload::string($payload, 'sender'),
+                        chatTitle: Payload::string($payload, 'chat'),
+                    )));
                 }
                 break;
             case 'logout':
