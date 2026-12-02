@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 - 2026-12-02
+
+- Documentation links point to https://pamphp.com. No code changes.
+
 ## 0.3.0 - 2026-12-02
 
 - `createGroup()`, `createChannel()`, `inviteLink()` and `deleteChat()`.
