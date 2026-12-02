@@ -67,8 +67,14 @@
 
     let passwordSent = false;
     // The password page also holds hidden "stealthy" decoy inputs: pick the visible field.
-    const passwordInput = () => [...document.querySelectorAll('input[type="password"]')]
-        .find((input) => !input.classList.contains('stealthy') && input.offsetParent !== null) || null;
+    const passwordInput = () => {
+        const auth = document.querySelector('#auth-pages');
+        if (myId() > 0 || !auth || auth.offsetParent === null) {
+            return null;
+        }
+        return [...auth.querySelectorAll('input[type="password"]')]
+            .find((input) => !input.classList.contains('stealthy') && input.offsetParent !== null) || null;
+    };
     const qrTick = () => {
         if (myId() > 0) {
             ready();
@@ -109,12 +115,14 @@
         listening = true;
         const rootScope = globalThis.rootScope;
         rootScope.addEventListener('history_multiappend', (message) => {
-            emit('message', { message: serialize(message) });
+            if (message && message._ === 'message') {
+                emit('message', { message: serialize(message) });
+            }
         });
         rootScope.addEventListener('connection_status_change', (status) => {
             emit('connection', { status: serialize(status) });
         });
-        rootScope.addEventListener('logging_out', () => emit('logout', {}));
+        rootScope.addEventListener('logging_out', () => emit('logout', { reason: 'logging_out' }));
     };
 
     // ---- Serialization ---------------------------------------------------------------
@@ -214,6 +222,7 @@
         },
     };
 
+    rootScope.addEventListener('user_auth', () => setTimeout(ready, 0));
     emit('installed', {});
     if (myId() > 0) {
         ready();

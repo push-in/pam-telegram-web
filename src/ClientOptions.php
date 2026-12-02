@@ -19,6 +19,8 @@ final readonly class ClientOptions
         public array $browserArguments = [],
         public string $webUrl = 'https://web.telegram.org/k/',
         public float $requestTimeoutSeconds = 30.0,
+        /** null = desktop Chrome user agent in headless mode, false = Chrome's own, string = custom */
+        public string|false|null $userAgent = null,
     ) {
         if (!str_starts_with($webUrl, 'https://')) {
             throw new \InvalidArgumentException('Telegram Web URL must use https.');

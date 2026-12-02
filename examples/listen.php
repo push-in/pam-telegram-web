@@ -22,10 +22,13 @@ $client->onQrCode(static function (QrCodeReceived $event): void {
 $client->onPasswordRequired(static function () use ($client): void {
     echo "\nTwo-step verification password: ";
     system('stty -echo');
-    $password = rtrim((string) fgets(STDIN), "\r\n");
+    $password = fgets(STDIN);
     system('stty echo');
     echo "\n";
-    $client->submitPassword($password);
+    if ($password === false) {
+        return; // Ctrl+C while typing
+    }
+    $client->submitPassword(rtrim($password, "\r\n"));
 });
 
 $client->onReady(static function (Ready $event) use ($client): void {
@@ -40,6 +43,11 @@ $client->onMessage(static function (MessageReceived $event): void {
     $message = $event->message;
     $who = $message->outgoing ? 'you' : ($message->fromName ?? (string) $message->fromId);
     echo "[{$message->chatId}] {$who}: {$message->text}\n";
+});
+
+$client->onLoggedOut(static function () use ($client): void {
+    echo "\n✗ Telegram ended this session (Settings > Devices). Run again to log in.\n";
+    $client->stop();
 });
 
 try {

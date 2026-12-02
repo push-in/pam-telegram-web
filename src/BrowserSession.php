@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pam\TelegramWeb;
 
 use Pam\Browser\Browser;
+use Pam\Browser\Chromium\ExecutableLocator;
 use Pam\Browser\Chromium\LaunchOptions;
 use Pam\Browser\Page;
 use Pam\TelegramWeb\Exception\TelegramWebException;
@@ -29,8 +30,9 @@ final class BrowserSession implements Session
         }
         @chmod($directory, 0700);
 
+        $executable = ExecutableLocator::discover($this->options->browserExecutable);
         $this->browser = Browser::launch(new LaunchOptions(
-            $this->options->browserExecutable,
+            $executable,
             $directory,
             $this->options->headless,
             $this->options->browserTimeoutSeconds,
@@ -40,6 +42,7 @@ final class BrowserSession implements Session
                 // No work while nobody looks at the page, but keep timers alive for the bridge.
                 '--disable-background-timer-throttling',
                 '--disable-renderer-backgrounding',
+                ...$this->userAgentArgument($executable),
                 ...$this->options->browserArguments,
             ],
         ));
@@ -87,6 +90,33 @@ final class BrowserSession implements Session
         $this->page = null;
         $this->browser?->close();
         $this->browser = null;
+    }
+
+    /**
+     * Headless Chrome announces itself as "HeadlessChrome" in the page, in workers and on the
+     * wire; Telegram may end such sessions as automation. Use the regular desktop user agent.
+     *
+     * @return list<string>
+     */
+    private function userAgentArgument(string $executable): array
+    {
+        if (!$this->options->headless || $this->options->userAgent === false) {
+            return [];
+        }
+        if (is_string($this->options->userAgent)) {
+            return ['--user-agent=' . $this->options->userAgent];
+        }
+        $version = @shell_exec(escapeshellarg($executable) . ' --version 2>/dev/null');
+        if (!is_string($version) || preg_match('/(\d+)\.\d+\.\d+\.\d+/', $version, $match) !== 1) {
+            return [];
+        }
+        $platform = match (PHP_OS_FAMILY) {
+            'Darwin' => 'Macintosh; Intel Mac OS X 10_15_7',
+            'Windows' => 'Windows NT 10.0; Win64; x64',
+            default => 'X11; Linux x86_64',
+        };
+
+        return ["--user-agent=Mozilla/5.0 ({$platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{$match[1]}.0.0.0 Safari/537.36"];
     }
 
     private function page(): Page
