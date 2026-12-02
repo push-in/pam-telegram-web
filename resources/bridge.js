@@ -66,6 +66,9 @@
     };
 
     let passwordSent = false;
+    // The password page also holds hidden "stealthy" decoy inputs: pick the visible field.
+    const passwordInput = () => [...document.querySelectorAll('input[type="password"]')]
+        .find((input) => !input.classList.contains('stealthy') && input.offsetParent !== null) || null;
     const qrTick = () => {
         if (myId() > 0) {
             ready();
@@ -77,7 +80,7 @@
             emit('qr', { png });
         }
         // Accounts with two-step verification ask for the cloud password after the scan.
-        if (!png && !passwordSent && document.querySelector('input[type="password"]')) {
+        if (!png && !passwordSent && passwordInput()) {
             passwordSent = true;
             emit('password_required', {});
         }
@@ -188,14 +191,19 @@
         },
 
         submitPassword: async (password) => {
-            const input = document.querySelector('input[type="password"]');
+            const input = passwordInput();
             if (!input) {
                 throw new Error('The password screen is not open.');
             }
             input.focus();
             input.value = password;
             input.dispatchEvent(new Event('input', { bubbles: true }));
-            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+            const button = [...document.querySelectorAll('button.btn-primary')].find((b) => b.offsetParent !== null);
+            if (button) {
+                button.click();
+            } else {
+                input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+            }
             passwordSent = false;
             return true;
         },

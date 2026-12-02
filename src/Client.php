@@ -89,12 +89,14 @@ final class Client
     {
         $this->initialize();
         $this->running = true;
+        $restoreSignals = $this->trapSignals();
         try {
             while ($this->running && !($shouldStop !== null && $shouldStop())) {
                 $this->session->pump(1.0);
             }
         } finally {
             $this->running = false;
+            $restoreSignals();
         }
     }
 
@@ -266,6 +268,34 @@ final class Client
                 $this->emit(new LoggedOut());
                 break;
         }
+    }
+
+    /**
+     * Ctrl+C / SIGTERM end run() instead of killing PHP, so the caller can close()
+     * the browser instead of leaving Chromium orphaned.
+     *
+     * @return \Closure(): void
+     */
+    private function trapSignals(): \Closure
+    {
+        if (!\function_exists('pcntl_signal') || !\function_exists('pcntl_async_signals')) {
+            return static function (): void {
+            };
+        }
+        $async = pcntl_async_signals(true);
+        $previous = [SIGINT => pcntl_signal_get_handler(SIGINT), SIGTERM => pcntl_signal_get_handler(SIGTERM)];
+        $stop = function (): void {
+            $this->stop();
+        };
+        pcntl_signal(SIGINT, $stop);
+        pcntl_signal(SIGTERM, $stop);
+
+        return static function () use ($previous, $async): void {
+            foreach ($previous as $signal => $handler) {
+                pcntl_signal($signal, $handler);
+            }
+            pcntl_async_signals($async);
+        };
     }
 
     private function on(string $event, callable $listener): self
