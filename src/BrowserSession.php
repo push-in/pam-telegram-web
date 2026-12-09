@@ -68,7 +68,7 @@ final class BrowserSession implements Session
         $this->page()->pump($timeout);
     }
 
-    public function call(string $function, array $arguments = [], float $timeout = 30.0): mixed
+    public function call(string $function, #[\SensitiveParameter] array $arguments = [], float $timeout = 30.0): mixed
     {
         if (preg_match('/^[A-Za-z][A-Za-z0-9]*$/D', $function) !== 1) {
             throw new \InvalidArgumentException('Bridge function name is invalid.');

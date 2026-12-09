@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0 - Unreleased
+
+Security fixes for files received from other people (versions 0.2.0 to 0.3.1 are affected).
+
+- `downloadMedia()` / `Message::download()` write the file to a temporary file a chunk at a time. Before, the whole file was kept in memory, so anyone who could message the account could end the process with a file larger than about half the `memory_limit`.
+- `maxDownloadBytes` defaults to a quarter of the `memory_limit` (at most 100 MB, the old default; 100 MB with no limit). An empty or oversized chunk from the page ends the download with an error.
+- Breaking: `DownloadedFile::saveTo()` takes an existing directory and names the file `{chatId}_{messageId}_{random}.{ext}`, with the extension from an allow-list of MIME types. The sender's name, sanitized, needs `keepSenderName: true`. To save under a chosen path, use the new `saveAs()`.
+- `saveTo()` and `saveAs()` never replace an existing file and never follow a symlink, even a dangling one. Before, a sender could overwrite a file of the app with the same name.
+- `DownloadedFile::$contents` is read from the temporary file on access. `DownloadedFile` is no longer `readonly`, and its constructor takes a stream and a size.
+- The two-step verification password no longer appears in exception traces: bridge call arguments are `#[\SensitiveParameter]`, and `submitPassword()` rethrows errors without the frames below it.
+- Requires `pushinbr/pam-browser` ^1.0.4, which bounds DevTools messages by the `memory_limit` and closes Chrome after a fatal error.
+
 ## 0.3.1 - 2026-12-02
 
 - Documentation links point to https://pamphp.com. No code changes.

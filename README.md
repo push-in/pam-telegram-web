@@ -163,17 +163,31 @@ $client->sendFile($chatId, 'photo.jpg', '', ['asDocument' => true]);   // sent a
 $client->sendFileContents($chatId, $pngBytes, 'chart.png');
 $message->replyWithFile('report.csv');
 
-if ($message->hasMedia) {
+if ($message->hasMedia && ($message->fileSize ?? 0) <= 20 * 1024 * 1024) {
     $message->mediaType;                 // MediaType::Photo, Video, Voice, Document, Sticker…
-    $message->fileName; $message->mimeType; $message->fileSize;
-    $message->download()->saveTo(__DIR__.'/downloads');
+    $message->fileName; $message->mimeType; // chosen by the sender
+    $path = $message->download()->saveTo(__DIR__.'/downloads'); // the directory must exist
 }
 ```
 
 JPEG, PNG and WebP go as photos and MP4/WebM as videos (Telegram shows a video
 without an audio track as a GIF). Files cross to the
-browser in 6 MB chunks; `ClientOptions` sets the time limit
-(`fileTimeoutSeconds`, 300 s) and the largest download (`maxDownloadBytes`, 100 MB).
+browser in chunks of up to 6 MB; `ClientOptions` sets the time limit
+(`fileTimeoutSeconds`, 300 s) and the largest download (`maxDownloadBytes`;
+by default a quarter of PHP's `memory_limit`, at most 100 MB).
+
+Anyone who can message the account decides what it downloads, so:
+
+- `download()` writes the file to a temporary file a chunk at a time, never whole
+  in memory. `DownloadedFile::$contents` reads it all into a string: prefer
+  `saveTo()`/`saveAs()` for large files.
+- `saveTo($directory)` names the file itself, as `{chatId}_{messageId}_{random}.{ext}`,
+  with the extension taken from an allow-list of MIME types (`.bin` otherwise). A
+  sender's `shell.php` or `index.html` never lands under that name.
+  `saveTo($directory, keepSenderName: true)` uses the sanitized name the sender chose;
+  keep such a directory out of the web root.
+- `saveTo()` and `saveAs($path)` never replace an existing file and never follow a
+  symlink, even a dangling one: they throw instead.
 
 ### Manage messages
 
@@ -268,7 +282,7 @@ new Client(new ClientOptions(
     browserExecutable: null,                     // auto-detected
     requestTimeoutSeconds: 30,
     fileTimeoutSeconds: 300,
-    maxDownloadBytes: 100 * 1024 * 1024,
+    maxDownloadBytes: null,                      // null: memory_limit / 4, at most 100 MB
 ));
 ```
 
