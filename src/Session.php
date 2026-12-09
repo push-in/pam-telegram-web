@@ -25,7 +25,7 @@ interface Session
      *
      * @param list<mixed> $arguments
      */
-    public function call(string $function, array $arguments = [], float $timeout = 30.0): mixed;
+    public function call(string $function, #[\SensitiveParameter] array $arguments = [], float $timeout = 30.0): mixed;
 
     public function close(): void;
 }

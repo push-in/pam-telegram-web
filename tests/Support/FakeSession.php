@@ -25,7 +25,7 @@ final class FakeSession implements Session
     {
     }
 
-    public function call(string $function, array $arguments = [], float $timeout = 30.0): mixed
+    public function call(string $function, #[\SensitiveParameter] array $arguments = [], float $timeout = 30.0): mixed
     {
         $this->calls[] = ['function' => $function, 'arguments' => $arguments];
         $key = $function === 'invoke' && is_string($arguments[0] ?? null) ? 'invoke:' . $arguments[0] : $function;

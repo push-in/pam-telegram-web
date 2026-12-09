@@ -26,7 +26,7 @@ use Pam\TelegramWeb\Support\Payload;
  */
 final class Client
 {
-    /** Raw bytes per chunk: 6 MiB is 8 MiB in base64, well under Chrome DevTools' 16 MiB messages. */
+    /** Largest raw chunk: 6 MiB is 8 MiB in base64, well under Chrome DevTools' 16 MiB messages. */
     private const CHUNK_BYTES = 6 * 1024 * 1024;
 
     /** @var array<string, list<\Closure>> */
@@ -147,7 +147,13 @@ final class Client
 
     public function submitPassword(#[\SensitiveParameter] string $password): void
     {
-        $this->session->call('submitPassword', [$password], $this->options->requestTimeoutSeconds);
+        try {
+            $this->session->call('submitPassword', [$password], $this->options->requestTimeoutSeconds);
+        } catch (\Throwable $error) {
+            // Frames below this one (the browser library's evaluate(), the DevTools command)
+            // hold the password as an argument: rethrow without them, keeping only the text.
+            throw new TelegramWebException($error->getMessage(), (int) $error->getCode());
+        }
     }
 
     public function getMe(): User
@@ -267,26 +273,45 @@ final class Client
         return $this->sendUploaded($chatId, $key, $fileName, $mime, $caption, $options);
     }
 
-    /** Downloads the photo or file of a message (up to ClientOptions::$maxDownloadBytes). */
+    /**
+     * Downloads the photo or file of a message (up to ClientOptions::effectiveMaxDownloadBytes())
+     * into a temporary file, a chunk at a time: the whole file is never in PHP's memory.
+     */
     public function downloadMedia(int $chatId, int $messageId): DownloadedFile
     {
+        $maxBytes = $this->options->effectiveMaxDownloadBytes();
         $key = 'download-' . bin2hex(random_bytes(8));
+        $file = tmpfile() ?: throw new TelegramWebException('Unable to create a temporary file for the download.');
         try {
             $info = Payload::object($this->session->call(
                 'download',
-                [$chatId, $messageId, $key, $this->options->maxDownloadBytes],
+                [$chatId, $messageId, $key, $maxBytes],
                 $this->options->fileTimeoutSeconds,
             ));
             $size = Payload::id($info, 'size') ?? 0;
-            $contents = '';
-            for ($offset = 0; $offset < $size; $offset += self::CHUNK_BYTES) {
-                $chunk = $this->session->call('bufferRead', [$key, $offset, self::CHUNK_BYTES], $this->options->requestTimeoutSeconds);
+            if ($size < 0) {
+                throw new TelegramWebException('The download was corrupted.');
+            }
+            if ($size > $maxBytes) {
+                throw new TelegramWebException("The file has {$size} bytes, more than the {$maxBytes} allowed.");
+            }
+            $chunkBytes = self::chunkBytes();
+            for ($offset = 0; $offset < $size; $offset += strlen($bytes)) {
+                $length = min($chunkBytes, $size - $offset);
+                $chunk = $this->session->call('bufferRead', [$key, $offset, $length], $this->options->requestTimeoutSeconds);
                 $bytes = is_string($chunk) ? base64_decode($chunk, true) : false;
-                if ($bytes === false) {
+                // An empty chunk would loop forever; a longer one than asked could pass the limit.
+                if ($bytes === false || $bytes === '' || strlen($bytes) > $length) {
                     throw new TelegramWebException('The download was corrupted.');
                 }
-                $contents .= $bytes;
+                unset($chunk);
+                if (fwrite($file, $bytes) !== strlen($bytes)) {
+                    throw new TelegramWebException('Unable to write the download to a temporary file.');
+                }
             }
+        } catch (\Throwable $error) {
+            fclose($file);
+            throw $error;
         } finally {
             $this->session->call('bufferDrop', [$key]);
         }
@@ -294,8 +319,26 @@ final class Client
         return new DownloadedFile(
             Payload::string($info, 'name') ?? "file_{$messageId}",
             Payload::string($info, 'mime') ?? 'application/octet-stream',
-            $contents,
+            $file,
+            $size,
+            $chatId,
+            $messageId,
         );
+    }
+
+    /**
+     * Raw bytes per bufferRead(): 6 MiB (8 MiB in base64, under Chrome DevTools' 16 MiB
+     * messages), less when the memory_limit leaves no room to decode that much at once.
+     */
+    private static function chunkBytes(): int
+    {
+        $limit = ClientOptions::memoryLimit();
+        if ($limit === null) {
+            return self::CHUNK_BYTES;
+        }
+
+        // The base64 text, its JSON envelope and the decoded bytes are alive together.
+        return max(64 * 1024, min(self::CHUNK_BYTES, intdiv($limit - memory_get_usage(), 16)));
     }
 
     /** Edits the text (or caption) of one of your messages. */
