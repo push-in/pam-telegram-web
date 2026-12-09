@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 - Unreleased
+## 0.4.0 - 2026-12-09
 
 Security fixes for files received from other people (versions 0.2.0 to 0.3.1 are affected).
 
